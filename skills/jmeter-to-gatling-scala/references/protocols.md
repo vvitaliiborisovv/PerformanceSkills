@@ -12,7 +12,7 @@
 | Kafka | С Gatling 3.16 есть отдельный Kafka SDK. Проверь ограничения Community и доступные операции. Сверь настройки производителя и потребителя, TLS, топик, ключ, заголовки, сериализацию и сопоставление ответа. |
 | Остальные сэмплеры и плагины | Изучи версии, протоколы и способ учёта результата. Комбинация отдельных сценариев допустима только с сохранением общей модели нагрузки, порядка и критериев. Для каждой неподдержанной операции запиши исходное имя и её влияние на итог. |
 
-[HTTP](https://docs.gatling.io/reference/script/http/) · [WebSocket](https://docs.gatling.io/reference/script/websocket/) · [JDBC](https://docs.gatling.io/reference/script/jdbc/) · [JMS](https://docs.gatling.io/reference/script/jms/) · [Kafka](https://docs.gatling.io/reference/script/kafka/)
+Формы HTTP-запросов, проверки и Session собраны в [справочнике Scala](scala-recipes.md). Наличие другого SDK определяй по зависимостям проекта и публичным классам установленных библиотек, как описано в [подготовке проекта](project-setup.md#версии-и-доступные-api). Само наличие JMeter-сэмплера не означает, что библиотека Gatling для него уже подключена.
 
 ## Конфигурация HTTP
 
@@ -26,4 +26,18 @@
 
 Для многошаговых обменов сверь последовательность сообщений и их связь внутри пользователя. Перечисли ручные проверки, отсутствующие зависимости и условия приёмки. Для живых метрик проверь сопоставление имени и статуса с отчётом.
 
-[Конфигурация HTTP Gatling](https://docs.gatling.io/reference/script/http/protocol/) · [Версии Gatling](https://docs.gatling.io/release-notes/gatling/whats-new/) · [Компоненты JMeter](https://jmeter.apache.org/usermanual/component_reference.html)
+## TLS и хранилища
+
+В комплекте [gatling.conf](../assets/maven/gatling.conf) включена проверка имени хоста и доверия к сертификату. Для своего CA добавь секцию `gatling.ssl.trustStore` с `type`, `file`, `password`. Для клиентского сертификата — `gatling.ssl.keyStore` с теми же полями. Пути и пароли получай из защищённой конфигурации запуска; не добавляй рабочие сертификаты и секреты в исходники.
+
+Пример подключения truststore через HOCON:
+
+```hocon
+gatling.ssl.trustStore {
+  type = "PKCS12"
+  file = ${?TEST_TRUSTSTORE}
+  password = ${?TEST_TRUSTSTORE_PASSWORD}
+}
+```
+
+Для Java HTTP Client экспортера настрой JVM-свойства `javax.net.ssl.trustStore`, `javax.net.ssl.trustStoreType` и `javax.net.ssl.trustStorePassword` штатным способом вашей среды. Настройки TLS Gatling не переносятся на этот клиент автоматически. Проверь сертификат и имя каждого сервиса, подключаемого сценария и приёмника метрик; не заменяй проверку доверия отключением TLS-валидации.

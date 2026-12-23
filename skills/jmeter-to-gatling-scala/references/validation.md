@@ -32,11 +32,11 @@ java skills/jmeter-to-gatling-scala/scripts/CheckMigration.java --names plan.jmx
 
 ## 2. Сборка
 
-Определи сборщик и конфигурацию тестового модуля. Зафиксируй JDK, версию Scala, Gatling Community и версии плагинов. Используй существующие wrapper и локальные репозитории. В пустом модуле Maven нужны `src/test/scala`, `src/test/resources`, зависимость `io.gatling.highcharts:gatling-charts-highcharts` в области test, компиляция `net.alchim31.maven:scala-maven-plugin:testCompile` и запуск `io.gatling:gatling-maven-plugin`. Сверь версии по [официальному примеру Scala](https://github.com/gatling/gatling-maven-plugin-demo-scala). Для существующего проекта сохраняй его инструмент сборки.
+Определи сборщик и конфигурацию тестового модуля по [подготовке проекта](project-setup.md). Зафиксируй JDK, версию Scala, Gatling Community и версии плагинов. Используй существующие wrapper и локальные репозитории. Для нового модуля возьми готовые [pom.xml](../assets/maven/pom.xml) и [gatling.conf](../assets/maven/gatling.conf): Gatling 3.16.0, Scala 2.13.18, JDK 21+. Для существующего проекта сохраняй его инструмент сборки. При ошибке исправь внесённый код и повтори компиляцию, не упрощая контракт теста.
 
 ```sh
-mvn -B -f gatling/pom.xml test-compile
-mvn -B -f gatling/pom.xml gatling:test -Dgatling.simulationClass=Minimal -Dhost=example.invalid
+mvn -o -B -f gatling/pom.xml test-compile
+mvn -o -B -f gatling/pom.xml gatling:test -Dgatling.simulationClass=Minimal -Dhost=localhost -Dport=8443
 ```
 
 Вторая строка показывает синтаксис. Перед запуском укажи разрешённый хост и полное имя класса. Убедись, что параметры переданы в дочернюю JVM. В Gradle и sbt проверь фактические задачи плагина в проекте. Вне IDE выдай каждому файлу относительный путь и полное содержимое, подготовь команды. Записывай версию, код возврата и фактический результат каждой выполненной проверки.

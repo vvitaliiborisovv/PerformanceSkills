@@ -1,6 +1,6 @@
 # JMeter → Gatling Community на Scala
 
-Этот скилл помогает ИИ-агенту перенести план Apache JMeter (`.jmx`) в Gatling Community на Scala или проверить уже готовый перенос. Он задаёт порядок разбора и проверки; автоматического конвертера произвольного JMX в комплекте нет.
+Этот скилл помогает ИИ-агенту перенести план Apache JMeter (`.jmx`) в Gatling Community на Scala или проверить уже готовый перенос. В комплекте — инструкции, справочники Scala и JMeter, Maven-шаблон, примеры, утилита сверки и экспортер метрик.
 
 ## Как начать
 
@@ -30,7 +30,7 @@
 java scripts/CheckMigration.java --names assets/examples/Minimal.jmx assets/examples/Minimal.scala
 ```
 
-Ожидаются 8 совпавших меток и код завершения `0`. Команда не требует работающего стенда, не обращается к сети и не исполняет JMX или Scala.
+Ожидаются 8 совпавших меток и код завершения `0`. Команда читает исходные файлы; работающий стенд для неё не нужен.
 
 Для своего плана замените пути:
 
@@ -45,6 +45,8 @@ java scripts/CheckMigration.java --names /path/to/plan.jmx /path/to/gatling/src/
 | Задача | Файл |
 | --- | --- |
 | Разобрать дерево JMX и сохранить имена | [jmeter-analysis.md](references/jmeter-analysis.md) |
+| Найти модуль и подготовить готовый Maven-шаблон | [project-setup.md](references/project-setup.md) |
+| Выбрать конструкцию HTTP, checks, Session и нагрузки | [scala-recipes.md](references/scala-recipes.md) |
 | Перенести параметры и CSV | [parameterization.md](references/parameterization.md) |
 | Передать токен или ID между запросами | [correlation.md](references/correlation.md) |
 | Перенести контроллеры и обработку ошибок | [controllers.md](references/controllers.md) |
@@ -53,6 +55,6 @@ java scripts/CheckMigration.java --names /path/to/plan.jmx /path/to/gatling/src/
 | Подключить метрики во время прогона | [monitoring.md](references/monitoring.md) |
 | Сверить перенос и результаты | [validation.md](references/validation.md) |
 
-[Минимальные примеры](assets/examples/) показывают два последовательных HTTPS-запроса с передачей ID. Для их выполнения нужен свой стенд; адрес `example.invalid` — заглушка. [LiveMetrics.scala](assets/monitoring/LiveMetrics.scala) — пример экспортера последовательных HTTP-запросов в InfluxDB 2, который нужно подключить к своей симуляции. Готовая инфраструктура мониторинга и проект сборки в папку скилла не входят.
+[Минимальные примеры](assets/examples/) показывают два последовательных HTTPS-запроса с передачей ID. Для их выполнения укажите адрес своего стенда; `example.invalid` — заглушка. Для нового модуля агент использует [pom.xml](assets/maven/pom.xml) и [gatling.conf](assets/maven/gatling.conf): Gatling 3.16.0, Scala 2.13.18, JDK 21+ и Maven. [LiveMetrics.scala](assets/monitoring/LiveMetrics.scala) подключается к симуляции для отправки метрик в ваш InfluxDB 2; поля, формат API и настройки источника Grafana описаны в комплекте.
 
 Передавайте обезличенные материалы. Нагрузочные прогоны выполняйте только на разрешённом стенде в согласованных пределах.

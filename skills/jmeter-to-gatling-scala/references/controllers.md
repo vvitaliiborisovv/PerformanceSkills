@@ -51,4 +51,8 @@ JMeter Test Action, Flow Control Action, Debug Sampler, Result Status Action и 
 
 Сверь дерево JMX и построенный flow: ветви, порядок, число вызовов на VU, место таймеров, состояния Session, обработку ошибок и завершение. Отдельно сверь список имён сценариев, групп и requests с узлами исходного файла. Незнакомый controller не пропускай молча: оставь исходное имя и путь в явном списке неперенесённых узлов.
 
-Источники: [Gatling scenario DSL](https://docs.gatling.io/concepts/scenario/), [JMeter Test Plan](https://jmeter.apache.org/usermanual/test_plan.html), [JMeter component reference](https://jmeter.apache.org/usermanual/component_reference.html).
+## Последовательные группы
+
+При `serialize_threadgroups=true` сохрани порядок групп через `first.inject(...).andThen(second.inject(...))`. Если группы параллельны, передай их population builder раздельно в один `setUp`. Setup должен завершиться перед основными группами, teardown — начаться после их завершения; при параллельных основных группах учитывай завершение всех предшественников. Дочерняя population запускается после выхода пользователей родителя. Проверь вечные циклы, ограничение времени и прерывание: формально записанный `andThen` не гарантирует достижимость следующей группы.
+
+Формы цепочек и инъекций приведены в [справочнике Scala](scala-recipes.md), учёт исходных узлов — в [разборе JMX](jmeter-analysis.md).

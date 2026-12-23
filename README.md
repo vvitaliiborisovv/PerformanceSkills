@@ -14,16 +14,11 @@
 - Сравнивать готовый Scala-сценарий с исходным JMX и составлять карту расхождений.
 - Помогать подключить метрики Gatling Community к InfluxDB и Grafana во время теста.
 
-Это набор инструкций и инструментов для переноса с участием агента и инженера. Команды, которая автоматически превращает любой JMX в готовую симуляцию, здесь нет.
+Комплект включает порядок переноса, справочники JMeter и Scala, Maven-шаблон, связанные примеры JMX/Scala, утилиту статической сверки и экспортер метрик. Агент выбирает нужные материалы по ходу задачи.
 
 ## Быстрый старт
 
-Скачайте репозиторий:
-
-```sh
-git clone https://github.com/vvitaliiborisovv/PerformanceSkills.git
-cd PerformanceSkills
-```
+Откройте папку PerformanceSkills и дайте агенту доступ к `skills/jmeter-to-gatling-scala` и исходному тесту. Для обычной работы достаточно задания из примера ниже.
 
 При желании проверьте комплект на встроенном примере самостоятельно; агент также может выполнить эту команду. Нужен **полный JDK 17 или новее**; Maven, JMeter, Gatling и работающий стенд для этой команды не требуются.
 
@@ -32,7 +27,7 @@ cd skills/jmeter-to-gatling-scala
 java scripts/CheckMigration.java --names assets/examples/Minimal.jmx assets/examples/Minimal.scala
 ```
 
-Ожидаемый результат — **8 совпавших меток и код завершения 0**. Проверка читает локальные файлы, не исполняет содержимое тестов и не отправляет запросы в сеть.
+Ожидаемый результат — **8 совпавших меток и код завершения 0**. Проверка читает исходные файлы; работающий стенд для неё не нужен.
 
 ## Как использовать в IDE
 
@@ -75,6 +70,9 @@ cp -R skills/jmeter-to-gatling-scala ~/.agents/skills/
 | [SKILL.md](skills/jmeter-to-gatling-scala/SKILL.md) | Основные правила и порядок работы агента |
 | [README.md](skills/jmeter-to-gatling-scala/README.md) | Короткая инструкция для отдельной копии скилла |
 | [references/](skills/jmeter-to-gatling-scala/references/) | Разбор JMX, данные, корреляции, контроллеры, протоколы, нагрузка и проверка |
+| [references/project-setup.md](skills/jmeter-to-gatling-scala/references/project-setup.md) | Обнаружение модуля, версии, подготовка и сборка |
+| [references/scala-recipes.md](skills/jmeter-to-gatling-scala/references/scala-recipes.md) | Конструкции Scala для запросов, проверок, данных и нагрузки |
+| [assets/maven/](skills/jmeter-to-gatling-scala/assets/maven/) | Готовые POM и конфигурация Gatling для нового модуля |
 | [scripts/CheckMigration.java](skills/jmeter-to-gatling-scala/scripts/CheckMigration.java) | Автономная статическая сверка JMX и Scala |
 | [assets/examples/](skills/jmeter-to-gatling-scala/assets/examples/) | Минимальная пара JMX и Scala с передачей ID между запросами |
 | [assets/monitoring/LiveMetrics.scala](skills/jmeter-to-gatling-scala/assets/monitoring/LiveMetrics.scala) | Пример отправки метрик последовательных HTTP-запросов в InfluxDB 2 |
@@ -98,9 +96,11 @@ java scripts/CheckMigration.java --names /path/to/plan.jmx /path/to/gatling/src/
 
 Утилита использует лексический разбор Scala. Она не доказывает эквивалентность произвольного кода, порядок исполнения, достижимость ветвей или точность нагрузки. После неё нужны сборка, проверка поведения на разрешённом стенде и сравнение результатов. Подробности — в [порядке проверки](skills/jmeter-to-gatling-scala/references/validation.md).
 
-## Мониторинг и ограничения
+## Сборка и мониторинг
 
-В комплекте есть пример экспортера и [инструкция подключения InfluxDB и Grafana](skills/jmeter-to-gatling-scala/references/monitoring.md). Готового стенда, Docker Compose, дашборда и Maven-модуля в этом репозитории нет: их нужно подготовить в целевом проекте.
+Для нового модуля агент использует готовый Maven-шаблон: Gatling 3.16.0, Scala 2.13.18, JDK 21+ и Maven. В существующем проекте сохраняет его сборщик и версии. [Подготовка проекта](skills/jmeter-to-gatling-scala/references/project-setup.md) содержит расположение файлов, команды и порядок исправления ошибок компиляции.
+
+Для метрик подключите экспортер к симуляции и укажите ваш InfluxDB 2. [Инструкция мониторинга](skills/jmeter-to-gatling-scala/references/monitoring.md) содержит формат Write API, схему полей, настройку источника Grafana и запросы для панелей.
 
 Экспортер рассчитан на последовательные HTTP-запросы, обёрнутые через `LiveMetrics.instrument`. Его точки отражают завершение обёрнутых запросов; длительность включает проверки и планирование. Для параллельных запросов, редиректов и повторов нужна отдельная сверка счётчиков. Потери доставки учитываются в журнале экспортера.
 
