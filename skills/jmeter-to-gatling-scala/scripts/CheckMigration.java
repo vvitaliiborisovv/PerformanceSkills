@@ -9,7 +9,12 @@ import org.xml.sax.helpers.DefaultHandler;
 
 /** Автономная статическая сверка. Запуск из исходника на JDK 17+. */
 public class CheckMigration {
-    private static final Set<String> REQUESTS = Set.of("http", "ws", "sse", "jms", "kafka", "jdbc");
+    private static final Map<String, String> REQUESTS = Map.ofEntries(
+        Map.entry("http", "HTTP/HTTPS"), Map.entry("ws", "WebSocket"), Map.entry("sse", "SSE"),
+        Map.entry("jms", "JMS"), Map.entry("jdbc", "JDBC"), Map.entry("kafka", "Kafka"),
+        Map.entry("checkTextMessage", "WebSocket"), Map.entry("checkBinaryMessage", "WebSocket"),
+        Map.entry("checkMessage", "SSE"), Map.entry("jmsSend", "JMS"), Map.entry("jmsReceive", "JMS"),
+        Map.entry("kafkaAck", "Kafka"), Map.entry("kafkaConsume", "Kafka"));
     private static final Set<String> VERBS = Set.of("GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS");
     private static final Set<String> REFERENCES = Set.of("JSONPostProcessor.referenceNames",
         "JMESPathExtractor.referenceName", "RegexExtractor.refname", "XPathExtractor.refname",
@@ -21,7 +26,7 @@ public class CheckMigration {
     private static final Pattern CODE = Pattern.compile("[1-5][0-9]{2}");
     private static final String[] MODES = {"поток", "все потоки", "группа", "все shared", "группа shared"};
 
-    record Entry(String id, Element element, boolean enabled, String owner) {
+    record Entry(String id, Element element, boolean enabled, String owner, List<String> path) {
         String name() { return element.getAttribute("testname"); }
         String type() {
             String type = element.getAttribute("testclass");
@@ -31,14 +36,26 @@ public class CheckMigration {
         String kind() {
             if (type().endsWith("ThreadGroup")) return "scenario";
             if (type().equals("TransactionController")) return "group";
-            if (type().startsWith("HTTPSampler") || type().endsWith("Sampler")
-                    || type().startsWith("JDBCSampler") || type().equals("JavaSampler")) return "request";
+            if (!protocol().isEmpty() || type().contains("Sampler"))
+                return "request";
             return "label";
+        }
+        String protocol() {
+            String type = type().toLowerCase(Locale.ROOT);
+            if (type.startsWith("httpsampler")) return "HTTP/HTTPS";
+            if (type.equals("jdbcsampler")) return "JDBC";
+            if (Set.of("jmssampler", "publisher", "subscriber", "jmspublisher", "jmssubscriber").contains(type))
+                return "JMS";
+            if (type.contains("websocket") && type.contains("sampler")) return "WebSocket";
+            if ((type.contains("sse") || type.contains("serversentevent")) && type.contains("sampler")) return "SSE";
+            if (type.contains("kafka") && (type.contains("sampler") || type.contains("producer")
+                    || type.contains("consumer"))) return "Kafka";
+            return "";
         }
     }
 
     record Token(String text, boolean literal, int line) {}
-    record Call(String kind, String name, String method, String location, List<Token> body) {}
+    record Call(String kind, String protocol, String name, String method, String location, List<Token> body) {}
     private final List<Entry> plan = new ArrayList<>();
     private final List<Call> calls = new ArrayList<>();
     private final Map<String, String> marks = new HashMap<>();
@@ -93,13 +110,13 @@ public class CheckMigration {
         if (!root.getTagName().equals("jmeterTestPlan") || trees.size() != 1) {
             throw new IllegalArgumentException("Ожидается jmeterTestPlan с одним hashTree");
         }
-        walk(trees.get(0), "", true, "");
+        walk(trees.get(0), "", true, "", List.of());
         if (plan.isEmpty() || !plan.get(0).type().equals("TestPlan")) {
             throw new IllegalArgumentException("Отсутствует TestPlan");
         }
     }
 
-    private void walk(Element tree, String prefix, boolean enabled, String owner) {
+    private void walk(Element tree, String prefix, boolean enabled, String owner, List<String> parentPath) {
         List<Element> nodes = children(tree);
         if (!tree.getTagName().equals("hashTree") || nodes.size() % 2 != 0)
             throw new IllegalArgumentException("Нарушена пара элемент + hashTree в " + prefix);
@@ -109,9 +126,11 @@ public class CheckMigration {
                 throw new IllegalArgumentException("Пустая позиция в " + prefix);
             String id = prefix + (i / 2 + 1);
             boolean active = enabled && !"false".equalsIgnoreCase(node.getAttribute("enabled"));
-            Entry entry = new Entry(id, node, active, owner);
+            List<String> path = new ArrayList<>(parentPath);
+            path.add(node.getAttribute("testname"));
+            Entry entry = new Entry(id, node, active, owner, List.copyOf(path));
             plan.add(entry);
-            walk(nodes.get(i + 1), id + ".", active, entry.kind().equals("request") ? id : owner);
+            walk(nodes.get(i + 1), id + ".", active, entry.kind().equals("request") ? id : owner, path);
         }
     }
 
@@ -199,7 +218,7 @@ public class CheckMigration {
         List<Token> tokens = lex(Files.readString(file));
         for (int i = 0; i + 2 < tokens.size(); i++) {
             Token fn = tokens.get(i);
-            if (fn.literal() || !at(tokens, i + 1, "(")) continue;
+            if (fn.literal() || at(tokens, i - 1, "def") || !at(tokens, i + 1, "(")) continue;
             String name = fn.text();
             if ((name.equals("saveAs") || name.equals("set")) && literalAt(tokens, i + 2))
                 saves.add(tokens.get(i + 2).text());
@@ -209,19 +228,39 @@ public class CheckMigration {
                     && literalAt(tokens, i + 4) && at(tokens, i + 5, ")"))
                 defaults.computeIfAbsent(tokens.get(i + 2).text(), ignored -> new HashSet<>())
                     .add(tokens.get(i + 4).text());
-            String kind = REQUESTS.contains(name) ? "request" : name;
-            if (!Set.of("request", "scenario", "group").contains(kind) || name.equals("request")) continue;
-            if (!literalAt(tokens, i + 2) || !at(tokens, i + 3, ")")) {
+            // The bundled helper wraps group(name); its optional arguments follow the literal name.
+            if (name.equals("transaction") && at(tokens, i - 1, ".") && at(tokens, i - 2, "LiveMetrics")) {
+                if (literalAt(tokens, i + 2) && (at(tokens, i + 3, ")") || at(tokens, i + 3, ","))) {
+                    calls.add(new Call("group", "", tokens.get(i + 2).text(), "",
+                        "S" + index + ":" + fn.line(), List.of()));
+                } else {
+                    dynamic.add("group");
+                }
+                continue;
+            }
+            String protocol = REQUESTS.getOrDefault(name, "");
+            String kind = protocol.isEmpty() ? name : "request";
+            if (protocol.isEmpty() && !name.equals("scenario") && !name.equals("group")) continue;
+            if (name.equals("http") && at(tokens, i - 2, "LiveMetrics")) continue;
+            if (name.equals("sse") && at(tokens, i - 2, "ProtocolMetrics")) continue;
+            if (name.equals("checkMessage") && !at(tokens, i - 2, "sse")) continue;
+            if ((name.equals("checkTextMessage") || name.equals("checkBinaryMessage")) && !at(tokens, i - 2, "ws"))
+                continue;
+            boolean additionalArguments = switch (name) {
+                case "ws", "sse", "jmsReceive", "kafkaAck", "kafkaConsume" -> at(tokens, i + 3, ",");
+                default -> false;
+            };
+            if (!literalAt(tokens, i + 2) || (!at(tokens, i + 3, ")") && !additionalArguments)) {
                 dynamic.add(kind);
                 continue;
             }
             String verb = "";
             List<Token> body = List.of();
-            if (kind.equals("request")) {
+            if (protocol.equals("HTTP/HTTPS")) {
                 body = chain(tokens, i + 4);
                 if (at(body, 0, ".") && body.size() > 1) verb = body.get(1).text().toUpperCase(Locale.ROOT);
             }
-            calls.add(new Call(kind, tokens.get(i + 2).text(), verb, "S" + index + ":" + fn.line(), body));
+            calls.add(new Call(kind, protocol, tokens.get(i + 2).text(), verb, "S" + index + ":" + fn.line(), body));
         }
     }
 
@@ -253,17 +292,24 @@ public class CheckMigration {
         }
         var queue = index.get(e.kind() + "\0" + e.name());
         if (queue == null || queue.isEmpty()) {
-            if (dynamic.contains(e.kind()) || strings.contains(e.name()) || e.name().contains("$" + "{"))
+            if (marks.containsKey(e.id())) {
+                if (!marks.get(e.id()).equals(e.name())) issue(e.id(), "изменено имя в метке");
+                else review(e.id(), "есть метка, вручную проверить имя, протокол и границы действия");
+            } else if (dynamic.contains(e.kind()) || strings.contains(e.name()) || e.name().contains("$" + "{"))
                 review(e.id(), "нет отдельного вызова с таким именем, проверить обёртку, вычисление или повтор");
             else issue(e.id(), "отсутствует точное имя " + e.kind() + label(e.name()));
             return;
         }
-        Call call = queue.removeFirst();
+        Call call = queue.stream().filter(candidate -> candidate.protocol().equals(e.protocol())).findFirst()
+                .orElse(queue.getFirst());
+        queue.remove(call);
         matched++;
         matches.put(e.id(), call);
         System.out.println("ИМЯ " + e.id() + " → " + call.location());
+        if (!e.protocol().isEmpty() && !e.protocol().equals(call.protocol()))
+            issue(e.id(), "ожидался протокол " + e.protocol() + ", найден " + call.protocol() + " в " + call.location());
         String method = value(e.element(), "HTTPSampler.method").strip().toUpperCase(Locale.ROOT);
-        if (VERBS.contains(method)) {
+        if (e.protocol().equals("HTTP/HTTPS") && VERBS.contains(method)) {
             if (!VERBS.contains(call.method())) review(e.id(), "не удалось извлечь HTTP-метод");
             else if (!method.equals(call.method()))
                 issue(e.id(), "ожидался " + method + ", найден " + call.method() + " в " + call.location());
@@ -302,7 +348,7 @@ public class CheckMigration {
             return;
         }
         List<Token> body = call.body();
-        for (int i = 0; i + 12 < body.size(); i++) {
+        for (int i = 0; i + 13 < body.size(); i++) {
             if (at(body, i, "jsonPath") && at(body, i+1, "(") && literalAt(body, i+2) && at(body, i+3, ")")
                     && at(body, i+4, ".") && at(body, i+5, "withDefault") && at(body, i+6, "(")
                     && literalAt(body, i+7) && at(body, i+8, ")") && at(body, i+9, ".")
@@ -390,13 +436,49 @@ public class CheckMigration {
             String rate = target.matches("[0-9]+([.][0-9]+)?") ? target + "/мин" : "выражение/не задано";
             return " (" + modeName + ", " + rate + ")";
         }
-        String method = value(e.element(), "HTTPSampler.method");
-        return VERBS.contains(method) ? " " + method : "";
+        if (e.kind().equals("request")) {
+            String protocol = e.protocol().isEmpty() ? "уточнить" : e.protocol();
+            String method = value(e.element(), "HTTPSampler.method");
+            return " [протокол: " + protocol + "]"
+                    + (protocol.equals("HTTP/HTTPS") && VERBS.contains(method) ? " " + method : "");
+        }
+        return "";
     }
 
     static String valueOfTag(Element element, String name) {
         Node node = element.getElementsByTagName(name).item(0);
         return node == null ? "" : node.getTextContent();
+    }
+
+    private void checkModule(Entry module) {
+        List<String> reference = new ArrayList<>();
+        for (Element field : children(module.element())) {
+            if (field.getTagName().equals("collectionProp")
+                    && field.getAttribute("name").equals("ModuleController.node_path")) {
+                for (Element step : children(field)) reference.add(step.getTextContent());
+            }
+        }
+        List<String> withoutRoot = !reference.isEmpty() && reference.get(0).equals("Test Plan")
+                ? reference.subList(1, reference.size()) : List.of();
+        List<Entry> targets = plan.stream()
+                .filter(entry -> entry.path().equals(reference) || entry.path().equals(withoutRoot)).toList();
+        if (targets.size() != 1 || !targets.get(0).enabled()) {
+            review(module.id(), "цель модуля отсутствует, неоднозначна или выключена, сверить полный путь");
+            return;
+        }
+        Entry target = targets.get(0);
+        var protocols = new TreeSet<String>();
+        String prefix = target.id() + ".";
+        for (Entry entry : plan) {
+            if (!entry.enabled() || !(entry.id().equals(target.id()) || entry.id().startsWith(prefix))) continue;
+            if (entry.kind().equals("request"))
+                protocols.add(entry.protocol().isEmpty() ? "уточнить" : entry.protocol());
+            if (entry.type().equals("ModuleController") || entry.type().equals("IncludeController"))
+                protocols.add("вложенное подключение");
+        }
+        System.out.println("МОДУЛЬ " + module.id() + " → " + target.id() + " [протоколы ветви: "
+                + (protocols.isEmpty() ? "сэмплеры не найдены" : String.join(", ", protocols)) + "]");
+        review(module.id(), "проверить порядок, кратность и протоколы вызовов после развёртывания");
     }
 
     private int audit() {
@@ -417,7 +499,7 @@ public class CheckMigration {
             counts.merge(e.kind(), 1, Integer::sum);
             if (e.type().equals("ConstantThroughputTimer")) timers++;
             if (compare) {
-                if (!e.kind().equals("label") && !seen.add(e.kind() + "\0" + e.name()))
+                if (!e.kind().equals("label") && !seen.add(e.kind() + "\0" + e.protocol() + "\0" + e.name()))
                     review(e.id(), "повтор имени, проверить путь и агрегацию");
                 match(e, index);
                 if (e.type().equals("ResponseAssertion")) checkAssertion(e);
@@ -427,10 +509,14 @@ public class CheckMigration {
                 if (e.type().equals("BackendListener"))
                     review(e.id(), "подтвердить доставку метрик во время прогона");
             }
-            if (e.type().equals("IncludeController") || e.type().equals("ModuleController")
-                    || e.type().equals("TestFragmentController") || e.type().startsWith("JSR223")
-                    || e.type().contains("BeanShell") || e.element().getTagName().contains("."))
+            if (e.type().equals("ModuleController"))
+                checkModule(e);
+            else if (e.type().equals("IncludeController") || e.type().equals("TestFragmentController")
+                    || e.type().startsWith("JSR223") || e.type().contains("BeanShell")
+                    || (e.element().getTagName().contains(".") && e.protocol().isEmpty()))
                 review(e.id(), "вручную проверить подключение, код или плагин");
+            if (e.kind().equals("request") && e.protocol().isEmpty())
+                review(e.id(), "вручную определить протокол по реализации, параметрам и зависимостям");
             dependencies(e, properties, variables, jmxDefaults);
         }
         for (var queue : index.values()) {

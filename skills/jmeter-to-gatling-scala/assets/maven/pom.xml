@@ -9,6 +9,7 @@
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <gatling.version>3.16.0</gatling.version>
         <scala.version>2.13.18</scala.version>
+        <gatling.simulationClass>Minimal</gatling.simulationClass>
     </properties>
     <dependencies>
         <dependency>
@@ -47,7 +48,7 @@
                 <artifactId>gatling-maven-plugin</artifactId>
                 <version>4.21.12</version>
                 <configuration>
-                    <simulationClass>Minimal</simulationClass>
+                    <simulationClass>${gatling.simulationClass}</simulationClass>
                 </configuration>
             </plugin>
         </plugins>
